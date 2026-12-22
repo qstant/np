@@ -1,0 +1,6 @@
+/npanel
+dist/
+data/
+*.tar.gz
+
+/build/
