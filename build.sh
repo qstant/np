@@ -18,7 +18,7 @@ fi
 command -v go >/dev/null 2>&1 || { echo "错误：找不到 go，请安装或在 build.sh 顶部手动加 export PATH=/go所在目录/bin:\$PATH"; exit 1; }
 
 OUT="dist"
-VER="1.0.0"
+VER="1.0.3"
 NAME="np"
 mkdir -p "$OUT"
 

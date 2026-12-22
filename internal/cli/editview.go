@@ -13,9 +13,9 @@ package cli
 //     + 系统概览.md
 //     + 02-网络服务
 //     ...
-//     ↑↓ 选  h/l 折叠展开  v 预览选中文件  Enter nano 编辑
-//     Ctrl+A 建目录  Ctrl+N 建文件  Ctrl+R 改名  Ctrl+D 删除
-//     Ctrl+B 返回执行  Ctrl+Q 退出  F1 帮助
+//     h/l 折叠展开  v 预览文件  Enter 编辑
+//     ^A 建目录  ^N 建文件  ^R/^D 改名删除
+//     ^B 返回  ^Q 退出  F1 帮助
 //
 //   第二层 · 文件预览（选中文件按 v 进入，全屏一行一条命令）
 //     预览  cpu.md  （5 条命令）

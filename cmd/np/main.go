@@ -29,8 +29,8 @@ import (
 	"np/internal/cli"
 )
 
-// Version 产品版本。1.0.0 为本重构的首个正式版本。
-const Version = "1.0.0"
+// Version 产品版本。1.0.3 帮助栏恒定最多三列（树层 11 项精简 9 项，修四列截断）。
+const Version = "1.0.3"
 
 func main() {
 	// 先按启动名判断模式：n → 执行，p → 只读打印（真命令，非别名）。

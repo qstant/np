@@ -138,8 +138,8 @@ func TestParentRel(t *testing.T) {
 	cases := map[string]string{
 		"":            "",
 		"甲":           "",
-		"乙/子":        "乙",
-		"乙/子/孙":     "乙/子",
+		"乙/子":         "乙",
+		"乙/子/孙":       "乙/子",
 		"a/b/c/d/e/f": "a/b/c/d/e",
 	}
 	for in, want := range cases {

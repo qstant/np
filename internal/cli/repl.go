@@ -46,7 +46,7 @@ func RunRepl(root string, mode Mode, seedQuery string) error {
 		curRel: "",
 	}
 	fmt.Println("============================================================")
-	fmt.Printf("  np 命令管理器  1.0.0  ·  %s\n", modeText(mode))
+	fmt.Printf("  np 命令管理器  1.0.3  ·  %s\n", modeText(mode))
 	fmt.Printf("  命令库: %s\n", root)
 	fmt.Println("  打字搜索 · d序号进目录 · .. 返回 · /斜杠命令管理 · q 退出")
 	fmt.Println("============================================================")
