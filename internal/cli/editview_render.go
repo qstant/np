@@ -21,10 +21,12 @@ func editTipItems(layer int) []keyHint {
 			{"^Q", "退出"}, {"F1", "帮助"},
 		}
 	}
+	// 目录树层固定 9 项=3 列×3 行（项目要求：帮助栏最多三列三行）。
+	// ↑↓ 选与 Enter 直接编辑为不言自明操作不再列出；^R/^D 合并一项。
 	return []keyHint{
-		{"↑↓", "选"}, {"h/l", "折叠展开"}, {"v", "预览文件"}, {"Enter", "nano 编辑"},
-		{"^A", "建目录"}, {"^N", "建文件"}, {"^R", "改名"}, {"^D", "删除"},
-		{"^B", "返回执行"}, {"^Q", "退出"}, {"F1", "帮助"},
+		{"h/l", "折叠展开"}, {"v", "预览文件"}, {"Enter", "编辑"},
+		{"^A", "建目录"}, {"^N", "建文件"}, {"^R/^D", "改名删除"},
+		{"^B", "返回"}, {"^Q", "退出"}, {"F1", "帮助"},
 	}
 }
 
@@ -34,62 +36,127 @@ type keyHint struct {
 	desc string
 }
 
-// renderKeyBar 把快捷键项渲染成仿 nano 的整齐网格（固定键宽、列对齐、窄屏自动换行）。
-// 每项形如「↑↓ 选命令」，键补齐到统一宽度 keyW，说明紧随其后；按屏宽决定每行几项。
-// 绝不用省略号截断项，窄屏就少放几项、多占几行。
+// renderKeyBar 把快捷键项渲染成固定的三列网格（最多三行、整块居中、紧凑）。
+//
+// 判据（项目负责人 2026-12-22 令）：帮助栏按字数长短分组、列宽一致、整齐紧凑，
+// 绝不超过三行；不因屏宽变窄而降列成四/五行把命令详情挤没。
+// 每项「键 + 单空格 + 说明」，行优先填 3 列；列宽取本列最宽项，列间固定 3 空格，
+// 整块按屏宽居中，末行按各列就位对齐，绝不用省略号截断。
 func renderKeyBar(items []keyHint, w int) []string {
 	if len(items) == 0 {
 		return nil
 	}
-	// 统一键宽：取所有键显示宽度的最大值 + 1 空格。
-	keyW := 0
-	for _, it := range items {
-		if kw := dispW(it.key); kw > keyW {
-			keyW = kw
+	const colGap = 3 // 默认紧凑列距（不随屏宽膨胀）
+	// 恒定最多 3 列（项目要求：四列在手机竖屏必然截断出残缺项）。
+	// 各分层提示项已精简到 ≤9 项 = 恰 3 行；万一超 9 项则多排一行，绝不升列截断。
+	cols := 3
+	if cols > len(items) {
+		cols = len(items)
+	}
+	// 列距自适应：屏宽装不下时依次收 3→2→1，保证每行完整不折行；
+	// 仍装不下（列宽由整列最宽项决定）则逐行紧凑打包兜底。
+	// 极窄屏三列物理放不下时按「绝不截断」底线降 2 列、1 列重排（常规手机宽度永不触发）。
+	for _, c := range []int{cols, 2, 1} {
+		for _, gap := range []int{colGap, 2, 1} {
+			if lines, ok := layoutKeyBar(items, w, c, gap, false); ok {
+				return lines
+			}
+		}
+		packed := packKeyBarRows(items, w, c)
+		allFit := true
+		for _, ln := range packed {
+			if dispW(stripANSI(ln)) > w {
+				allFit = false
+				break
+			}
+		}
+		if allFit {
+			return packed
 		}
 	}
-	keyW++ // 键与说明之间留 1 列
+	return packKeyBarRows(items, w, 1)
+}
 
-	// 每项整宽 = 2(缩进) + keyW + 说明宽；为列对齐，列宽取各项整宽最大值。
-	colW := 0
-	for _, it := range items {
-		cw := keyW + dispW(it.desc)
-		if cw > colW {
-			colW = cw
-		}
-	}
-	colW += 2 // 列间距
-
-	perLine := 1
-	if colW > 0 {
-		perLine = (w - 2) / colW // 左侧 2 列缩进
-	}
-	if perLine < 1 {
-		perLine = 1
-	}
-	if perLine > len(items) {
-		perLine = len(items)
-	}
-
-	lines := make([]string, 0, (len(items)+perLine-1)/perLine)
-	for i := 0; i < len(items); i += perLine {
-		end := i + perLine
-		if end > len(items) {
-			end = len(items)
-		}
+// packKeyBarRows 极窄屏兜底：每行单元格以单空格连接、整行居中，放弃跨行列对齐，
+// 换取每行都完整放进屏宽（绝不折行、绝不截断）。
+func packKeyBarRows(items []keyHint, w, cols int) []string {
+	rows := (len(items) + cols - 1) / cols
+	lines := make([]string, 0, rows)
+	for r := 0; r < rows; r++ {
 		var b strings.Builder
-		b.WriteString("  ")
-		for j := i; j < end; j++ {
-			it := items[j]
-			cell := padRight(it.key, keyW) + it.desc
-			b.WriteString(cell)
-			if j < end-1 {
-				b.WriteString(strings.Repeat(" ", colW-dispW(cell)))
+		for c := 0; c < cols; c++ {
+			i := r*cols + c
+			if i >= len(items) {
+				break
+			}
+			if c > 0 {
+				b.WriteString(" ")
+			}
+			b.WriteString(items[i].key + " " + items[i].desc)
+		}
+		row := b.String()
+		padL := 0
+		if dw := dispW(row); w > dw {
+			padL = (w - dw) / 2
+		}
+		lines = append(lines, strings.Repeat(" ", padL)+row)
+	}
+	return lines
+}
+
+// layoutKeyBar 按 cols 列排布；force=true 忽略宽度检查（固定三列用），保证行数与内容。
+// 行优先填入：第 i 项落在第 i%cols 列；列宽 = 该列内最宽一项宽度；列间固定 gap，整块居中。
+func layoutKeyBar(items []keyHint, w, cols, gap int, force bool) ([]string, bool) {
+	if cols > len(items) {
+		cols = len(items)
+	}
+	if cols < 1 {
+		cols = 1
+	}
+	// 每项渲染文本固定为「键 + 1 空格 + 说明」。
+	cellText := make([]string, len(items))
+	colW := make([]int, cols)
+	for i, it := range items {
+		cellText[i] = it.key + " " + it.desc
+		c := i % cols
+		if cw := dispW(cellText[i]); cw > colW[c] {
+			colW[c] = cw
+		}
+	}
+	// 整块宽度 = 各列宽之和 + 列间距。
+	blockW := gap * (cols - 1)
+	for c := 0; c < cols; c++ {
+		blockW += colW[c]
+	}
+	if blockW > w && !force {
+		return nil, false // 装不下，交给调用方降列
+	}
+
+	padL := 0
+	if w > blockW {
+		padL = (w - blockW) / 2 // 整块居中
+	}
+	rows := (len(items) + cols - 1) / cols
+	lines := make([]string, 0, rows)
+	for r := 0; r < rows; r++ {
+		start := r * cols
+		rowCount := len(items) - start
+		if rowCount > cols {
+			rowCount = cols
+		}
+		lastCol := rowCount - 1 // 本行最后一列，其后无需再补列间距
+		var b strings.Builder
+		b.WriteString(strings.Repeat(" ", padL))
+		for c := 0; c < rowCount; c++ {
+			i := start + c
+			b.WriteString(cellText[i])
+			if c < lastCol {
+				b.WriteString(strings.Repeat(" ", colW[c]-dispW(cellText[i])+gap))
 			}
 		}
 		lines = append(lines, strings.TrimRight(b.String(), " "))
 	}
-	return lines
+	return lines, true
 }
 
 // viewEdit 渲染编辑维护视图（分层：目录树层 / 文件预览层，任一时刻只全屏显示一层）。
@@ -210,14 +277,20 @@ func (m *tuiModel) renderEditTree(w, h int) string {
 				}
 			}
 			st = lipgloss.NewStyle().Foreground(cDir).Bold(true)
-		case 1: // 目录
+		case 1: // 目录：按层级配色，展开后的子目录与一级目录一眼可辨（项目要求）
 			if r.count > 0 {
 				mark = "- "
 				if !r.open {
 					mark = "+ "
 				}
 			}
-			st = lipgloss.NewStyle().Foreground(cDir).Bold(true)
+			if r.depth <= 0 {
+				// 一级分类目录：亮绿青加粗
+				st = lipgloss.NewStyle().Foreground(cDir).Bold(true)
+			} else {
+				// 二级及以下子目录：琥珀加粗，与一级目录明显区分
+				st = lipgloss.NewStyle().Foreground(cWarn).Bold(true)
+			}
 		case 2: // 文件
 			st = lipgloss.NewStyle().Foreground(cFile)
 		}
@@ -257,7 +330,7 @@ func (m *tuiModel) renderEditCmdList(w, h int) string {
 		return strings.TrimRight(b.String(), "\n")
 	}
 	if len(m.editCmds) == 0 {
-		b.WriteString(lipgloss.NewStyle().Foreground(cDir).Bold(true).Render("文件：" + t.name) + "\n\n")
+		b.WriteString(lipgloss.NewStyle().Foreground(cDir).Bold(true).Render("文件："+t.name) + "\n\n")
 		b.WriteString(lipgloss.NewStyle().Foreground(cDesc).Render("（此文件暂无命令）") + "\n\n")
 		b.WriteString(lipgloss.NewStyle().Foreground(cDesc).Render("按 a 追加第一条命令"))
 		return strings.TrimRight(b.String(), "\n")

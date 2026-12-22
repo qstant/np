@@ -114,26 +114,26 @@ type tuiModel struct {
 	width, height int
 	quitting      bool
 
-	outputTitle   string
-	outputBody    string
-	outputScroll  int  // 结果/帮助覆盖层的滚动偏移（行）
-	outputIsLog   bool // 当前覆盖层是否为执行结果（Ctrl+L），决定 ←/→ 可切日期
+	outputTitle  string
+	outputBody   string
+	outputScroll int  // 结果/帮助覆盖层的滚动偏移（行）
+	outputIsLog  bool // 当前覆盖层是否为执行结果（Ctrl+L），决定 ←/→ 可切日期
 
 	logDays   []string // 有日志的日期（倒序，最新在前）
 	logCursor int      // 当前查看结果的日期索引（0=最新）
 
 	// 编辑维护视图（另一工作区）：左侧可折叠目录树 + 右侧文件命令预览 + 内置 nano 编辑。
-	ws                workspace       // 当前工作区：执行视图 / 编辑维护视图
-	editRows          []editTreeRow   // 左侧目录树行（构建后缓存）
-	editSel           int             // 树光标
-	editExpand        map[string]bool // 目录展开状态（rel → 是否展开）
-	editPreviewScroll   int           // 右侧命令列表横向滚动偏移（超长命令用 ←→ 查看）
-	editPreviewScrollV  int           // 右侧命令列表纵向滚动偏移
-	editTarget        editTarget      // 新建/重命名/删除的操作目标（来自树光标）
-	editFocus         int             // 编辑视图焦点：0=目录树层 1=文件预览层（与 editLayer 同步）
-	editLayer         int             // 编辑视图分层：0=目录树层（全屏） 1=文件预览层（全屏，一行一条）
-	editCmds          []editCmdRow    // 预览层：当前选中文件的命令列表
-	editCmdSel        int             // 预览层命令列表选中项
+	ws                 workspace       // 当前工作区：执行视图 / 编辑维护视图
+	editRows           []editTreeRow   // 左侧目录树行（构建后缓存）
+	editSel            int             // 树光标
+	editExpand         map[string]bool // 目录展开状态（rel → 是否展开）
+	editPreviewScroll  int             // 右侧命令列表横向滚动偏移（超长命令用 ←→ 查看）
+	editPreviewScrollV int             // 右侧命令列表纵向滚动偏移
+	editTarget         editTarget      // 新建/重命名/删除的操作目标（来自树光标）
+	editFocus          int             // 编辑视图焦点：0=目录树层 1=文件预览层（与 editLayer 同步）
+	editLayer          int             // 编辑视图分层：0=目录树层（全屏） 1=文件预览层（全屏，一行一条）
+	editCmds           []editCmdRow    // 预览层：当前选中文件的命令列表
+	editCmdSel         int             // 预览层命令列表选中项
 
 	nextCmd tea.Cmd // 延迟到事件循环出口返回（退出 TUI 用）
 
@@ -1456,16 +1456,22 @@ func (m *tuiModel) View() string {
 		Render(m.search.View())
 
 	// 搜索框3 + 快捷键1 + 详情框 = 剩余都给列表。
-	// 命令详情区：高度按内容自适应但封顶（最多 2/5 屏），超出用滚动条查看完整命令。
+	// 命令详情区：高度按内容自适应但封顶（最多 1/3 屏），超出用滚动条查看完整命令。
 	var detailBody string
 	detailContentH := 0
 	if showDetail {
 		detailBody = m.detailBody(boxW - 6)
 		detailLines := strings.Split(detailBody, "\n")
 		detailContentH = len(detailLines)
-		maxDetailH := h * 2 / 5 // 详情区最多占 2/5 屏，超出滚动
+		maxDetailH := h / 3 // 详情区最多占 1/3 屏，超出滚动（项目要求：不可无限扩大）
 		if maxDetailH < 4 {
 			maxDetailH = 4
+		}
+		if h < 12 && maxDetailH > h/3 {
+			maxDetailH = h / 3 // 极矮屏仍守 1/3 上限，至少 1 行
+			if maxDetailH < 1 {
+				maxDetailH = 1
+			}
 		}
 		if detailContentH > maxDetailH {
 			detailContentH = maxDetailH
@@ -1485,8 +1491,9 @@ func (m *tuiModel) View() string {
 	// 预留前缀「当前位置  」约 10 列，避免路径+前缀总宽超出屏宽。
 	locLines := m.locationLines(boxW - 10)
 	locH := len(locLines)
-	// 快捷键提示：仿 nano 网格（键宽对齐、窄屏自动降列，绝不用省略号截断）。
-	tipLines := renderKeyBar(m.tipHints(listMode, showDetail), boxW-2)
+	// 快捷键提示：固定三列三行、紧凑（照样板）；给足宽度避免手机竖屏被降到两列。
+	// 用整屏宽 w-2（与编辑视图一致），不再用窄 4 列的 boxW-2。
+	tipLines := renderKeyBar(m.tipHints(listMode, showDetail), w-2)
 	tipH := len(tipLines)
 	listH := h - 3 - detailBoxLines - msgLine - locH - tipH
 	if listH < 1 {
@@ -1660,12 +1667,14 @@ func (m *tuiModel) tipHints(listMode, showDetail bool) []keyHint {
 			{"^B", "返回上级"}, {"打字", "过滤"},
 		}
 	}
+	// 命令浏览层固定 9 项，三行三列整齐居中（顶部搜索框已提示检索，不再重复列"打字检索"）。
+	// 文案按项目要求压短：字数相近的归一列、列宽接近、紧凑省屏（"执行/打印"→"执行"等）。
 	hints := []keyHint{
-		{"↑↓", "选命令"}, {"Enter", "执行/打印"}, {"^K", "复制"},
-		{"数字", "跳序号"}, {"打字", "检索"}, {"^B", "返回"},
+		{"↑↓", "选命令"}, {"Enter", "执行"}, {"数字", "跳序"},
+		{"^K", "复制"}, {"^B", "返回"},
 	}
 	if showDetail {
-		hints = append(hints, keyHint{"^U/^F", "滚动详情"})
+		hints = append(hints, keyHint{"^U/^F", "滚动"})
 	}
 	return append(hints, common...)
 }
